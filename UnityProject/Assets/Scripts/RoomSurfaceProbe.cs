@@ -53,13 +53,13 @@ public class RoomSurfaceProbe : MonoBehaviour
     void OnPermissionDenied(string permission)
     {
         Debug.LogWarning($"User denied permission for: {m_PermissionId}");
-        SceneARPlaneManager.enabled = true;
         m_PermissionDenied.Invoke(permission);
     }
 
     void OnPermissionGranted(string permission)
     {
         Debug.Log($"User granted permission for: {m_PermissionId}");
+        SceneARPlaneManager.enabled = true;
         m_PermissionGranted.Invoke(permission);
     }
 }
