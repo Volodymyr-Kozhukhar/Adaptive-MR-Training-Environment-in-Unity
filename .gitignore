@@ -5,3 +5,22 @@
 /UnityProject/Obj/
 /UnityProject/UserSettings/
 /UnityProject/Builds/
+/PROJECT_PLAN.md
+/.vs
+/desktop.ini
+
+# Unity builds and editor recovery
+/UnityProject/build/
+/UnityProject/.utmp/
+/UnityProject/Assets/_Recovery/
+/UnityProject/Assets/_Recovery.meta
+
+# Generated IDE files
+/UnityProject/.vs/
+/UnityProject/.vsconfig
+/UnityProject/*.csproj
+/UnityProject/*.sln
+/UnityProject/*.slnx
+/UnityProject/*.suo
+/UnityProject/*.user
+/UnityProject/*.userprefs
