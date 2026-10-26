@@ -1,7 +1,9 @@
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
-using UnityEngine.Events;
+using static UnityEditor.ShaderGraph.Internal.KeywordDependentCollection;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
     using UnityEngine.Android;
@@ -131,5 +133,84 @@ public class RoomSurfaceProbe : MonoBehaviour
         placedCube.transform.SetParent(plane.transform, true);
 
         Debug.Log($"Cube has been placed in {cubePlacingPostion}");
+    }
+
+    float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+    {
+        Vector2 AB = b - a;
+        if(AB.sqrMagnitude == 0)
+        {
+            return Vector2.Distance(point, a);
+        }
+        //t is projection coefficient of AP on AB
+        float t = Vector2.Dot(point - a, AB) / AB.sqrMagnitude;
+        //if < 0 then 0 and if > 1 then 1 
+        t = Mathf.Clamp01(t);
+        // multiplying clamped t with AB and we got AQ to the closest point Q, adding A for final coordinate
+        Vector2 closest = a + AB * t;
+
+        return Vector2.Distance(point, closest);
+    }
+
+    bool HasEdgeClearance(ARPlane plane, Vector2 point, float requiredDistance)
+    {
+        NativeArray<Vector2> boundaries = plane.boundary;
+        
+        if(!boundaries.IsCreated || boundaries.Length < 3)
+            return false;
+
+        for(int i = 0; i < boundaries.Length; i++)
+        {
+            float distance;
+            
+            if(i == boundaries.Length - 1)
+            {
+                distance = DistanceToSegment(point, boundaries[i], boundaries[0]);
+            }
+            else
+            {
+                distance = DistanceToSegment(point, boundaries[i], boundaries[i + 1]);
+            }
+            
+            if (distance < requiredDistance)
+                return false;
+        }
+
+        return true;
+    }
+
+    bool IsPointInsideBoundary(ARPlane plane, Vector2 point)
+    {
+        NativeArray<Vector2> boundaries = plane.boundary;
+
+        if (!boundaries.IsCreated || boundaries.Length < 3)
+            return false;
+
+        bool inside = false;
+
+        for (int i = 0; i < boundaries.Length; i++)
+        {
+            Vector2 a = boundaries[i];
+            Vector2 b;
+
+            if (i == boundaries.Length - 1)
+                b = boundaries[0];
+            else 
+                b = boundaries[i + 1];
+
+            if ((a.y > point.y) != (b.y > point.y))
+            {
+                // t is a ratio between AP.y and AB.y
+                // which at the same time gives AH.x when multiplied by AB.x
+                // H is Vector2 to find, possible intersection point with boundary
+                float t = (point.y - a.y) / (b.y - a.y);
+                // intersectionX is an x coordinate from multiplying t and AB.x, adding a.x for final coordinate
+                float intersectionX = t * (b.x - a.x) + a.x;
+
+                if (intersectionX > point.x)
+                    inside = !inside;
+            }
+        }
+        return inside;
     }
 }
