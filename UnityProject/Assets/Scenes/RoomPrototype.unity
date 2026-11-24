@@ -119,6 +119,52 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
+--- !u!1 &52770906
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 52770908}
+  - component: {fileID: 52770907}
+  m_Layer: 0
+  m_Name: XR Interaction Manager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &52770907
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 52770906}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83e4e6cca11330d4088d729ab4fc9d9f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.XRInteractionManager
+  m_StartingHoverFilters: []
+  m_StartingSelectFilters: []
+--- !u!4 &52770908
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 52770906}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &759421777
 GameObject:
   m_ObjectHideFlags: 0
@@ -496,6 +542,7 @@ GameObject:
   - component: {fileID: 2093154560}
   - component: {fileID: 2093154564}
   - component: {fileID: 2093154563}
+  - component: {fileID: 2093154565}
   m_Layer: 0
   m_Name: XR Origin (VR)
   m_TagString: Untagged
@@ -564,7 +611,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RoomSurfaceProbe
   SceneARPlaneManager: {fileID: 2093154564}
   cubePrefab: {fileID: 7562629080734994320, guid: 2c8bbcaaac0c97945a2090cf23e4c173, type: 3}
-  cubeSize: 0.5
+  cubeSize: 0.2
+  interactionRig: {fileID: 2093154565}
+  edgeMargin: 0.1
+  placementSearchStep: 0.2
+  maxPlacementAttempts: 500
   m_PermissionId: com.oculus.permission.USE_SCENE
   m_PermissionDenied:
     m_PersistentCalls:
@@ -589,9 +640,26 @@ MonoBehaviour:
       m_Calls: []
   m_PlanePrefab: {fileID: 0}
   m_DetectionMode: -1
+--- !u!114 &2093154565
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2093154559}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35933ad50ffc0da4fa30c6197fbc5950, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DemoInteractionRig
+  selectedTarget: {fileID: 0}
+  inputActions: {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
+  trackingSpace: {fileID: 944730486}
+  rayMaterial: {fileID: 2100000, guid: bdce91b01b7cd4d4e8902cadeffb8179, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
   - {fileID: 2093154562}
   - {fileID: 759421780}
+  - {fileID: 52770908}

@@ -1,9 +1,9 @@
+using Assets.Scripts;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
-using static UnityEditor.ShaderGraph.Internal.KeywordDependentCollection;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
     using UnityEngine.Android;
@@ -14,6 +14,7 @@ public class RoomSurfaceProbe : MonoBehaviour
     private ARPlane floorPlane;
     private const string k_DefaultPermissionId = "com.oculus.permission.USE_SCENE";
     private GameObject placedCube;
+    private GameObject placedWallCube;
 
     [SerializeField]
     private ARPlaneManager SceneARPlaneManager;
@@ -22,7 +23,19 @@ public class RoomSurfaceProbe : MonoBehaviour
     private GameObject cubePrefab;
 
     [SerializeField]
-    private float cubeSize = 0.5f;
+    private float cubeSize = 0.2f;
+
+    [SerializeField]
+    private DemoInteractionRig interactionRig;
+
+    [SerializeField]
+    private float edgeMargin = 0.1f;
+
+    [SerializeField]
+    private float placementSearchStep = 0.5f;
+
+    [SerializeField]
+    private int maxPlacementAttempts = 500;
 
     [SerializeField]
     [Tooltip("The Android system permission to request")]
@@ -44,6 +57,11 @@ public class RoomSurfaceProbe : MonoBehaviour
             Debug.LogError("Reference to ARPlaneManager is null");
             return;
         }
+        if (cubePrefab == null || interactionRig == null || cubePrefab.GetComponent<HazardTarget>() == null)
+        {
+            Debug.LogError("Room demo needs cube prefab and interaction rig");
+            return;
+        }
         Debug.Log($"Reference to ARPlaneManager: {SceneARPlaneManager}");
 
         SceneARPlaneManager.trackablesChanged.AddListener(OnPlanesChanged);
@@ -60,10 +78,10 @@ public class RoomSurfaceProbe : MonoBehaviour
             callbacks.PermissionGranted += OnPermissionGranted;
 
             Debug.Log($"Requesting permission for: {m_PermissionId}");
-            //Request permissoin from user (popup window) 
+            //Request permissoin from user (popup window)
             Permission.RequestUserPermission(m_PermissionId, callbacks);
         }
-#endif  //ANDROID 
+#endif  //ANDROID
     }
 
     private void OnDestroy()
@@ -92,12 +110,20 @@ public class RoomSurfaceProbe : MonoBehaviour
         Debug.Log($"Planes updated: {changes.updated.Count}");
         Debug.Log($"Planes removed: {changes.removed.Count}");
 
-        foreach (ARPlane plane in changes.added)
+        // window data can arrive later than the wall, check the placed cube again
+        if (placedWallCube != null)
         {
-            InspectPlane(plane);
+            ARPlane wall = placedWallCube.transform.parent.GetComponent<ARPlane>();
+            Vector3 local = wall.transform.InverseTransformPoint(placedWallCube.transform.position);
+            float clearance = cubeSize * Mathf.Sqrt(2f) / 2f + edgeMargin;
+            if (OverlapsOpening(wall, new Vector2(local.x, local.z), clearance))
+            {
+                Destroy(placedWallCube);
+                placedWallCube = null;
+            }
         }
 
-        foreach (ARPlane plane in changes.updated)
+        foreach (ARPlane plane in SceneARPlaneManager.trackables)
         {
             InspectPlane(plane);
         }
@@ -117,20 +143,58 @@ public class RoomSurfaceProbe : MonoBehaviour
             floorPlane = plane;
             TryPlaceCube(plane);
         }
+        else if (plane.classifications.HasFlag(PlaneClassifications.WallFace) && plane.alignment == PlaneAlignment.Vertical)
+        {
+            TryPlaceCube(plane, true);
+        }
     }
 
-    void TryPlaceCube(ARPlane plane)
+    void TryPlaceCube(ARPlane plane, bool onWall = false)
     {
-        if(placedCube != null) return;
+        if (onWall ? placedWallCube != null : placedCube != null) return;
         if(cubeSize <= 0 || cubePrefab == null) return;
-        if (!plane.classifications.HasFlag(PlaneClassifications.Floor) || plane.alignment != PlaneAlignment.HorizontalUp) return;
-        
-        Vector3 cubePlacingPostion = plane.center + Vector3.up * (cubeSize/2f);
+        if (!onWall && (!IsFloor(plane) || plane.alignment != PlaneAlignment.HorizontalUp)) return;
+        if (onWall && (!plane.classifications.HasFlag(PlaneClassifications.WallFace) || plane.alignment != PlaneAlignment.Vertical)) return;
+        if (edgeMargin < 0) return;
 
-        placedCube = Instantiate(cubePrefab, cubePlacingPostion, Quaternion.identity);
-        placedCube.transform.localScale = Vector3.one * cubeSize;
+        float requiredDistance = cubeSize * Mathf.Sqrt(2f) / 2f + edgeMargin;
 
-        placedCube.transform.SetParent(plane.transform, true);
+        if (!TryFindPlacementPoint(plane, requiredDistance, out Vector2 candidateCoordinates))
+        {
+            Debug.LogWarning("Cube placement skipped: search did not find a suitable point");
+            return;
+        }
+
+        // local plane uses XZ, so our 2D y goes to z, then convert this point to world coordinates
+        Vector3 surfacePoint = plane.transform.TransformPoint(new Vector3(candidateCoordinates.x, 0, candidateCoordinates.y));
+        Vector3 normal = plane.normal;
+
+        // wall normal can face away from room, choose the side where the headset is
+        Camera camera = Camera.main;
+        if (onWall && camera != null && Vector3.Dot(normal, camera.transform.position - surfacePoint) < 0)
+            normal = -normal;
+        Vector3 cubePlacingPostion = surfacePoint + normal * (cubeSize / 2f);
+        Quaternion rotation = onWall ? Quaternion.LookRotation(normal, Vector3.up) : plane.transform.rotation;
+
+        GameObject cube = Instantiate(cubePrefab, cubePlacingPostion, rotation);
+        cube.name = onWall ? "Wall hazard cube" : "Floor hazard cube";
+        cube.transform.localScale = Vector3.one * cubeSize;
+        cube.transform.SetParent(plane.transform, true);
+        HazardTarget hazard = cube.GetComponent<HazardTarget>();
+
+        if (onWall)
+        {
+            placedWallCube = cube;
+        }
+        else
+        {
+            placedCube = cube;
+            hazard.setHazardDescriptionAndRisk(new HazardDescriptionAndRisk("A little puddle on the floor", RiskLevel.Medium));
+        }
+
+
+        hazard.Configure(interactionRig, onWall
+            ? new Color(0.85f, 0.3f, 0.1f) : new Color(0.1f, 0.4f, 0.85f));
 
         Debug.Log($"Cube has been placed in {cubePlacingPostion}");
     }
@@ -144,7 +208,7 @@ public class RoomSurfaceProbe : MonoBehaviour
         }
         //t is projection coefficient of AP on AB
         float t = Vector2.Dot(point - a, AB) / AB.sqrMagnitude;
-        //if < 0 then 0 and if > 1 then 1 
+        //if < 0 then 0 and if > 1 then 1
         t = Mathf.Clamp01(t);
         // multiplying clamped t with AB and we got AQ to the closest point Q, adding A for final coordinate
         Vector2 closest = a + AB * t;
@@ -155,14 +219,14 @@ public class RoomSurfaceProbe : MonoBehaviour
     bool HasEdgeClearance(ARPlane plane, Vector2 point, float requiredDistance)
     {
         NativeArray<Vector2> boundaries = plane.boundary;
-        
+
         if(!boundaries.IsCreated || boundaries.Length < 3)
             return false;
 
         for(int i = 0; i < boundaries.Length; i++)
         {
             float distance;
-            
+
             if(i == boundaries.Length - 1)
             {
                 distance = DistanceToSegment(point, boundaries[i], boundaries[0]);
@@ -171,7 +235,7 @@ public class RoomSurfaceProbe : MonoBehaviour
             {
                 distance = DistanceToSegment(point, boundaries[i], boundaries[i + 1]);
             }
-            
+
             if (distance < requiredDistance)
                 return false;
         }
@@ -195,7 +259,7 @@ public class RoomSurfaceProbe : MonoBehaviour
 
             if (i == boundaries.Length - 1)
                 b = boundaries[0];
-            else 
+            else
                 b = boundaries[i + 1];
 
             if ((a.y > point.y) != (b.y > point.y))
@@ -212,5 +276,93 @@ public class RoomSurfaceProbe : MonoBehaviour
             }
         }
         return inside;
+    }
+
+    bool TryFindPlacementPoint(ARPlane plane, float requiredDistance, out Vector2 point)
+    {
+        point = Vector2.zero;
+
+        if (plane == null || placementSearchStep <= 0 || maxPlacementAttempts <= 0 || requiredDistance < 0)
+            return false;
+
+        NativeArray<Vector2> boundaries = plane.boundary;
+        if (!boundaries.IsCreated || boundaries.Length < 3 || plane.size.x <= 0 || plane.size.y <= 0)
+            return false;
+
+        // first check center, if it fits then we dont need to go through the grid
+        Vector2 center = plane.centerInPlaneSpace;
+        if (IsPlacementPointValid(plane, center, requiredDistance))
+        {
+            point = center;
+            return true;
+        }
+
+        // extents is half of size, subtracting it gives bottom left corner and adding gives top right corner
+        Vector2 min = center - plane.extents;
+        Vector2 max = center + plane.extents;
+
+        // divide each size by step and round up, so cell size will not be bigger than our step
+        int columns = Mathf.Max(1, Mathf.CeilToInt((max.x - min.x) / placementSearchStep));
+        int rows = Mathf.Max(1, Mathf.CeilToInt((max.y - min.y) / placementSearchStep));
+        float cellWidth = (max.x - min.x) / columns;
+        float cellHeight = (max.y - min.y) / rows;
+
+        // center was already checked, so it also counts as one attempt
+        int attempts = 1;
+
+        // for each column go through all rows, this gives us one candidate in each cell
+        for (int column = 0; column < columns; column++)
+        {
+            for (int row = 0; row < rows; row++)
+            {
+                if (attempts >= maxPlacementAttempts)
+                    return false;
+
+                attempts++;
+
+                // start from min, skip whole cells and add half of cell to get its center
+                float x = min.x + column * cellWidth + cellWidth / 2f;
+                float y = min.y + row * cellHeight + cellHeight / 2f;
+                Vector2 candidate = new Vector2(x, y);
+
+                if (IsPlacementPointValid(plane, candidate, requiredDistance))
+                {
+                    point = candidate;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    bool IsPlacementPointValid(ARPlane plane, Vector2 point, float requiredDistance)
+    {
+        return IsPointInsideBoundary(plane, point)
+            && HasEdgeClearance(plane, point, requiredDistance)
+            && (!plane.classifications.HasFlag(PlaneClassifications.WallFace)
+                || !OverlapsOpening(plane, point, requiredDistance));
+    }
+
+    bool OverlapsOpening(ARPlane wall, Vector2 point, float clearance)
+    {
+        Vector3 world = wall.transform.TransformPoint(new Vector3(point.x, 0, point.y));
+        foreach (ARPlane opening in SceneARPlaneManager.trackables)
+        {
+            if (!opening.classifications.HasFlag(PlaneClassifications.WindowFrame)
+                && !opening.classifications.HasFlag(PlaneClassifications.DoorFrame)) continue;
+
+            Vector3 local = opening.transform.InverseTransformPoint(world);
+            // local y is distance from opening plane, skip openings on other walls
+            if (Mathf.Abs(local.y) > clearance) continue;
+            Vector2 min = opening.centerInPlaneSpace - opening.extents;
+            Vector2 max = opening.centerInPlaneSpace + opening.extents;
+            Vector2 nearest = new Vector2(Mathf.Clamp(local.x, min.x, max.x),
+                Mathf.Clamp(local.z, min.y, max.y));
+            // compare distance to opening rectangle with cube radius and margin
+            if ((new Vector2(local.x, local.z) - nearest).sqrMagnitude <= clearance * clearance)
+                return true;
+        }
+        return false;
     }
 }
