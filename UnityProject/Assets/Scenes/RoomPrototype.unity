@@ -609,6 +609,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0802644908c646b4a98006fb4b2ab784, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoomSurfaceProbe
+  trainingStartPrefab: {fileID: 4616551317234652186, guid: 7dd5471b8ef140347aa9bf34bdbad258, type: 3}
+  trainingResultPrefab: {fileID: 7633856392120946602, guid: 3fce9b8e6476070479a452c20fc8a18d, type: 3}
   SceneARPlaneManager: {fileID: 2093154564}
   cubePrefab: {fileID: 7562629080734994320, guid: 2c8bbcaaac0c97945a2090cf23e4c173, type: 3}
   cubeSize: 0.2
@@ -652,10 +654,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 35933ad50ffc0da4fa30c6197fbc5950, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DemoInteractionRig
-  selectedTarget: {fileID: 0}
-  inputActions: {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
   trackingSpace: {fileID: 944730486}
   rayMaterial: {fileID: 2100000, guid: bdce91b01b7cd4d4e8902cadeffb8179, type: 2}
+  inputActions: {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
+  selectedTarget: {fileID: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

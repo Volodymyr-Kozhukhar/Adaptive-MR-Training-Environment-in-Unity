@@ -1,6 +1,8 @@
+using System;
 using Assets.Scripts;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
@@ -18,6 +20,10 @@ public class HazardTarget : MonoBehaviour
     private GameObject options;
     private TMP_Dropdown riskDropdown;
     private HazardDescriptionAndRisk descriptionAndRisk;
+    private Button confirmButton;
+    private Button cancelButton;
+    private Func<RiskLevel, bool> submitAnswer;
+    private bool canAnswer;
 
     void Awake()
     {
@@ -30,9 +36,10 @@ public class HazardTarget : MonoBehaviour
         descriptionAndRisk = hazardDescriptionAndRisk;
     }
 
-    public void Configure(DemoInteractionRig rig, Color color)
+    public void Configure(DemoInteractionRig rig, Color color, Func<RiskLevel, bool> submit)
     {
         interactionRig = rig;
+        submitAnswer = submit;
         MaterialPropertyBlock properties = new MaterialPropertyBlock();
         GetComponent<Renderer>().GetPropertyBlock(properties);
         properties.SetColor("_BaseColor", color);
@@ -41,9 +48,22 @@ public class HazardTarget : MonoBehaviour
         BuildOptions();
     }
 
+    public void SetAssessmentState(bool canAnswer, RiskLevel confirmedRisk)
+    {
+        this.canAnswer = canAnswer && confirmedRisk == RiskLevel.None;
+        if (confirmedRisk != RiskLevel.None)
+            selectedRisk = confirmedRisk;
+        if (riskDropdown != null)
+            riskDropdown.interactable = this.canAnswer;
+        if (confirmButton != null)
+            confirmButton.interactable = this.canAnswer && selectedRisk != RiskLevel.None;
+        if (!this.canAnswer)
+            ShowOptions(false);
+    }
+
     void OnSelected(SelectEnterEventArgs args)
     {
-        if (interactionRig != null)
+        if (canAnswer && interactionRig != null)
             interactionRig.SelectTarget(this);
     }
 
@@ -65,10 +85,11 @@ public class HazardTarget : MonoBehaviour
 
     public void SetRisk(RiskLevel risk)
     {
-        if (risk < RiskLevel.Low || risk > RiskLevel.High) return;
+        if (!canAnswer || risk < RiskLevel.Low || risk > RiskLevel.High) return;
         selectedRisk = risk;
         // enum starts with None, dropdown options start with Low at index 0
         riskDropdown.SetValueWithoutNotify((int)selectedRisk - 1);
+        confirmButton.interactable = true;
     }
 
     void BuildOptions()
@@ -84,9 +105,30 @@ public class HazardTarget : MonoBehaviour
         options.transform.SetParent(transform, true);
         options.GetComponent<Canvas>().worldCamera = Camera.main;
         riskDropdown = options.GetComponentInChildren<TMP_Dropdown>(true);
+        confirmButton = options.transform.Find("RiskLevelConfirmButton").GetComponent<Button>();
+        cancelButton = options.transform.Find("RiskLevelCancelButton").GetComponent<Button>();
+        var descriptionLabel = options.transform.Find("Description")?.GetComponent<TMP_Text>();
+        if (descriptionLabel != null)
+            descriptionLabel.text = descriptionAndRisk.description;
+        confirmButton.onClick.AddListener(Confirm);
+        cancelButton.onClick.AddListener(Cancel);
         // -1 displays the placeholder until this cube gets its first choice
         riskDropdown.SetValueWithoutNotify((int)selectedRisk - 1);
         riskDropdown.onValueChanged.AddListener(OnRiskChanged);
+    }
+
+    private void Confirm()
+    {
+        if (canAnswer && selectedRisk != RiskLevel.None)
+        {
+            submitAnswer(selectedRisk);
+        }
+    }
+
+    private void Cancel()
+    {
+        if (interactionRig.SelectedTarget == this)
+            interactionRig.SelectTarget(null);
     }
 
     void OnRiskChanged(int index)
@@ -100,5 +142,9 @@ public class HazardTarget : MonoBehaviour
             interactable.selectEntered.RemoveListener(OnSelected);
         if (riskDropdown != null)
             riskDropdown.onValueChanged.RemoveListener(OnRiskChanged);
+        if (confirmButton != null)
+            confirmButton.onClick.RemoveListener(Confirm);
+        if (cancelButton != null)
+            cancelButton.onClick.RemoveListener(Cancel);
     }
 }

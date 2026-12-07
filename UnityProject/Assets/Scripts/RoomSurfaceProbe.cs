@@ -2,6 +2,8 @@ using Assets.Scripts;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Events;
+using TMPro;
+using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 
@@ -11,10 +13,23 @@ using UnityEngine.XR.ARSubsystems;
 
 public class RoomSurfaceProbe : MonoBehaviour
 {
-    private ARPlane floorPlane;
     private const string k_DefaultPermissionId = "com.oculus.permission.USE_SCENE";
+    private static readonly HazardDescriptionAndRisk FloorScenario = new(
+        "Water has spilled on a level walkway.", RiskLevel.Medium);
+    private static readonly HazardDescriptionAndRisk WallScenario = new(
+        "A live wire is exposed at a damaged socket.", RiskLevel.High);
     private GameObject placedCube;
     private GameObject placedWallCube;
+    private GameObject startMenu;
+    private TMP_Text statusText;
+    private Button startButton;
+    private bool started;
+    private bool finished;
+    private RiskLevel floorAnswer;
+    private RiskLevel wallAnswer;
+
+    [SerializeField] private GameObject trainingStartPrefab;
+    [SerializeField] private GameObject trainingResultPrefab;
 
     [SerializeField]
     private ARPlaneManager SceneARPlaneManager;
@@ -62,10 +77,25 @@ public class RoomSurfaceProbe : MonoBehaviour
             Debug.LogError("Room demo needs cube prefab and interaction rig");
             return;
         }
-        Debug.Log($"Reference to ARPlaneManager: {SceneARPlaneManager}");
+        if (trainingStartPrefab == null || trainingResultPrefab == null || Camera.main == null)
+        {
+            Debug.LogError("Training needs both menu prefabs and the XR camera.", this);
+            return;
+        }
 
         SceneARPlaneManager.trackablesChanged.AddListener(OnPlanesChanged);
-        //Permission check for ARPlaneManager
+        startMenu = ShowTrainingMenu(trainingStartPrefab);
+        statusText = startMenu.transform.Find("Status").GetComponent<TMP_Text>();
+        startButton = startMenu.transform.Find("StartButton").GetComponent<Button>();
+        startButton.onClick.AddListener(BeginTraining);
+    }
+
+    private void BeginTraining()
+    {
+        if (started || finished) return;
+        started = true;
+        startButton.interactable = false;
+        UpdatePlacementStatus();
 #if UNITY_ANDROID && !UNITY_EDITOR
         if (Permission.HasUserAuthorizedPermission(m_PermissionId))
         {
@@ -81,19 +111,23 @@ public class RoomSurfaceProbe : MonoBehaviour
             //Request permissoin from user (popup window)
             Permission.RequestUserPermission(m_PermissionId, callbacks);
         }
-#endif  //ANDROID
+#endif
     }
 
     private void OnDestroy()
     {
         if (SceneARPlaneManager != null)
             SceneARPlaneManager.trackablesChanged.RemoveListener(OnPlanesChanged);
+        if (startButton != null)
+            startButton.onClick.RemoveListener(BeginTraining);
     }
 
     void OnPermissionDenied(string permission)
     {
         Debug.LogWarning($"User denied permission for: {m_PermissionId}");
-
+        started = false;
+        statusText.text = "Room access denied. Allow it to start.";
+        startButton.interactable = true;
         m_PermissionDenied.Invoke(permission);
     }
 
@@ -102,13 +136,31 @@ public class RoomSurfaceProbe : MonoBehaviour
         Debug.Log($"User granted permission for: {m_PermissionId}");
         SceneARPlaneManager.enabled = true;
         m_PermissionGranted.Invoke(permission);
+        RefreshPlacement();
     }
 
     void OnPlanesChanged(ARTrackablesChangedEventArgs<ARPlane> changes)
     {
-        Debug.Log($"Planes added: {changes.added.Count}");
-        Debug.Log($"Planes updated: {changes.updated.Count}");
-        Debug.Log($"Planes removed: {changes.removed.Count}");
+        if (!started || finished) return;
+        foreach (var removed in changes.removed)
+        {
+            ForgetPlacementOnPlane(ref placedCube, removed.Value);
+            ForgetPlacementOnPlane(ref placedWallCube, removed.Value);
+        }
+        RefreshPlacement();
+    }
+
+    private static void ForgetPlacementOnPlane(ref GameObject cube, ARPlane plane)
+    {
+        if (plane == null || cube == null || cube.transform.parent != plane.transform) return;
+        cube.SetActive(false);
+        Destroy(cube);
+        cube = null;
+    }
+
+    private void RefreshPlacement()
+    {
+        if (!started || finished) return;
 
         // window data can arrive later than the wall, check the placed cube again
         if (placedWallCube != null)
@@ -118,6 +170,7 @@ public class RoomSurfaceProbe : MonoBehaviour
             float clearance = cubeSize * Mathf.Sqrt(2f) / 2f + edgeMargin;
             if (OverlapsOpening(wall, new Vector2(local.x, local.z), clearance))
             {
+                placedWallCube.SetActive(false);
                 Destroy(placedWallCube);
                 placedWallCube = null;
             }
@@ -127,6 +180,78 @@ public class RoomSurfaceProbe : MonoBehaviour
         {
             InspectPlane(plane);
         }
+        UpdatePlacementStatus();
+    }
+
+    private bool ObjectsReady => placedCube != null && placedWallCube != null;
+
+    private void UpdatePlacementStatus()
+    {
+        bool ready = ObjectsReady;
+        if (!ready)
+        {
+            statusText.text = placedCube == null
+                ? (placedWallCube == null ? "Waiting for a suitable floor and wall." : "Waiting for a suitable floor.")
+                : "Waiting for a suitable wall.";
+        }
+
+        // The waiting panel stays visible until both cubes are ready.
+        startMenu.SetActive(!ready);
+        if (placedCube)
+        {
+            HazardTarget hazard = placedCube.GetComponent<HazardTarget>();
+            hazard.SetAssessmentState(ready, floorAnswer);
+        }
+        if (placedWallCube)
+        {
+            HazardTarget hazard = placedWallCube.GetComponent<HazardTarget>();
+            hazard.SetAssessmentState(ready, wallAnswer);
+        }
+    }
+
+    private bool SubmitAnswer(bool onWall, RiskLevel risk)
+    {
+        if (!started || finished || !ObjectsReady || risk < RiskLevel.Low || risk > RiskLevel.High)
+            return false;
+        if ((onWall ? wallAnswer : floorAnswer) != RiskLevel.None)
+            return false;
+
+        if (onWall)
+            wallAnswer = risk;
+        else
+            floorAnswer = risk;
+
+        interactionRig.SelectTarget(null);
+        UpdatePlacementStatus();
+        if (wallAnswer != RiskLevel.None && floorAnswer != RiskLevel.None)
+        {
+            finished = true;
+            ShowResults();
+        }
+
+        return true;
+    }
+
+    private void ShowResults()
+    {
+        var result = ShowTrainingMenu(trainingResultPrefab).transform;
+        int correct = (floorAnswer == FloorScenario.expectedRisk ? 1 : 0)
+            + (wallAnswer == WallScenario.expectedRisk ? 1 : 0);
+        result.Find("Score").GetComponent<TMP_Text>().text = $"Correct: {correct}/2";
+        result.Find("FloorResult").GetComponent<TMP_Text>().text =
+            $"Puddle\nYour answer: {floorAnswer} · Expected: {FloorScenario.expectedRisk}";
+        result.Find("WallResult").GetComponent<TMP_Text>().text =
+            $"Exposed live wire\nYour answer: {wallAnswer} · Expected: {WallScenario.expectedRisk}";
+    }
+
+    private GameObject ShowTrainingMenu(GameObject prefab)
+    {
+        Camera camera = Camera.main;
+        GameObject menu = Instantiate(prefab, camera.transform, false);
+        menu.transform.localPosition = new Vector3(0f, -0.02f, 1.45f);
+        menu.transform.localRotation = Quaternion.identity;
+        menu.GetComponent<Canvas>().worldCamera = camera;
+        return menu;
     }
 
     bool IsFloor(ARPlane plane)
@@ -140,7 +265,6 @@ public class RoomSurfaceProbe : MonoBehaviour
         if (IsFloor(plane))
         {
             Debug.Log($"Floor found, id - {plane.trackableId}, center - {plane.center}");
-            floorPlane = plane;
             TryPlaceCube(plane);
         }
         else if (plane.classifications.HasFlag(PlaneClassifications.WallFace) && plane.alignment == PlaneAlignment.Vertical)
@@ -181,6 +305,7 @@ public class RoomSurfaceProbe : MonoBehaviour
         cube.transform.localScale = Vector3.one * cubeSize;
         cube.transform.SetParent(plane.transform, true);
         HazardTarget hazard = cube.GetComponent<HazardTarget>();
+        hazard.setHazardDescriptionAndRisk(onWall ? WallScenario : FloorScenario);
 
         if (onWall)
         {
@@ -189,12 +314,12 @@ public class RoomSurfaceProbe : MonoBehaviour
         else
         {
             placedCube = cube;
-            hazard.setHazardDescriptionAndRisk(new HazardDescriptionAndRisk("A little puddle on the floor", RiskLevel.Medium));
         }
 
 
         hazard.Configure(interactionRig, onWall
-            ? new Color(0.85f, 0.3f, 0.1f) : new Color(0.1f, 0.4f, 0.85f));
+            ? new Color(0.85f, 0.3f, 0.1f) : new Color(0.1f, 0.4f, 0.85f),
+            risk => SubmitAnswer(onWall, risk));
 
         Debug.Log($"Cube has been placed in {cubePlacingPostion}");
     }

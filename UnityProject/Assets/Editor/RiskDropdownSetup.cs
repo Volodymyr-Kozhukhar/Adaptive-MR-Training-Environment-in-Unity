@@ -15,6 +15,13 @@ public static class RiskDropdownSetup
     [MenuItem("Tools/Risk Options/Rebuild Dropdown")]
     public static void Configure()
     {
+        GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(MenuPath);
+        if (existing != null && existing.transform.Find("RiskLevelConfirmButton") != null)
+        {
+            Debug.LogWarning("RiskDropdown is the authored training menu. Edit it in Prefab Mode.");
+            return;
+        }
+
         TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
             "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
         if (font == null) throw new InvalidOperationException("Import TMP Essential Resources first");
